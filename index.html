@@ -111,3 +111,294 @@
     </div>
     <div id="game-board">
         </div>
+    
+    <div id="controls">
+        <button id="left">⬅️ 왼쪽</button>
+        <button id="rotate">🔄 회전</button>
+        <button id="right">➡️ 오른쪽</button>
+        <button id="down">⬇️ 아래</button>
+    </div>
+
+    <p id="game-message">아무 버튼이나 눌러 시작하세요!</p>
+
+    <script>
+        const COLS = 10;
+        const ROWS = 20;
+        const CELL_SIZE = 25;
+        const BOARD_SIZE = COLS * ROWS;
+
+        const boardElement = document.getElementById('game-board');
+        const scoreElement = document.getElementById('score');
+        const messageElement = document.getElementById('game-message');
+
+        let board = [];
+        let currentPiece;
+        let currentX = 3;
+        let currentY = 0;
+        let score = 0;
+        let gameLoopInterval;
+        let dropSpeed = 1000;
+        let isGameOver = true;
+
+        const PIECES = [
+            { shape: [[[0,1,0], [1,1,1], [0,0,0]]], color: 'T' },
+            { shape: [[[1,1], [1,1]]], color: 'O' },
+            { shape: [[[1,0,0], [1,1,1], [0,0,0]]], color: 'J' },
+            { shape: [[[0,0,1], [1,1,1], [0,0,0]]], color: 'L' },
+            { shape: [[[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]]], color: 'I' },
+            { shape: [[[0,1,1], [1,1,0], [0,0,0]]], color: 'S' },
+            { shape: [[[1,1,0], [0,1,1], [0,0,0]]], color: 'Z' }
+        ];
+
+        function rotateMatrix(matrix) {
+            const N = matrix.length;
+            let newMatrix = Array.from({ length: N }, () => Array(N).fill(0));
+            for (let y = 0; y < N; ++y) {
+                for (let x = 0; x < N; ++x) {
+                    newMatrix[x][N - 1 - y] = matrix[y][x];
+                }
+            }
+            return newMatrix;
+        }
+
+        PIECES.forEach(piece => {
+            let currentShape = piece.shape[0];
+            for (let i = 0; i < 3; i++) {
+                currentShape = rotateMatrix(currentShape);
+                piece.shape.push(currentShape);
+            }
+        });
+
+        function createBoard() {
+            boardElement.style.width = `${COLS * CELL_SIZE}px`;
+            boardElement.style.height = `${ROWS * CELL_SIZE}px`;
+            boardElement.innerHTML = '';
+            
+            for (let i = 0; i < BOARD_SIZE; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('grid-cell');
+                boardElement.appendChild(cell);
+            }
+            board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+        }
+
+        function newPiece() {
+            currentPiece = {
+                ...PIECES[Math.floor(Math.random() * PIECES.length)],
+                rotationIndex: 0
+            };
+            currentX = 3;
+            currentY = 0;
+
+            if (!isValidMove(currentX, currentY, currentPiece.shape[currentPiece.rotationIndex])) {
+                gameOver();
+                return false;
+            }
+            return true;
+        }
+
+        function isValidMove(newX, newY, shape) {
+            for (let y = 0; y < shape.length; y++) {
+                for (let x = 0; x < shape[y].length; x++) {
+                    if (shape[y][x]) {
+                        const boardX = newX + x;
+                        const boardY = newY + y;
+
+                        if (boardX < 0 || boardX >= COLS || boardY >= ROWS) {
+                            return false;
+                        }
+                        if (boardY >= 0 && board[boardY] && board[boardY][boardX] !== 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        function renderBoard() {
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    const index = y * COLS + x;
+                    const cell = boardElement.children[index];
+                    cell.className = 'grid-cell';
+                    if (board[y][x] !== 0) {
+                        cell.classList.add(board[y][x]);
+                        cell.classList.add('filled');
+                    }
+                }
+            }
+            if (currentPiece) {
+                const shape = currentPiece.shape[currentPiece.rotationIndex];
+                const color = currentPiece.color;
+
+                for (let y = 0; y < shape.length; y++) {
+                    for (let x = 0; x < shape[y].length; x++) {
+                        if (shape[y][x]) {
+                            const boardY = currentY + y;
+                            const boardX = currentX + x;
+
+                            if (boardY >= 0 && boardY < ROWS && boardX >= 0 && boardX < COLS) {
+                                const index = boardY * COLS + boardX;
+                                const cell = boardElement.children[index];
+                                cell.classList.add(color);
+                                cell.classList.add('filled');
+                            }
+                        }
+                    }
+                }
+            }
+            scoreElement.textContent = score;
+        }
+
+        function lockPiece() {
+            const shape = currentPiece.shape[currentPiece.rotationIndex];
+            const color = currentPiece.color;
+
+            for (let y = 0; y < shape.length; y++) {
+                for (let x = 0; x < shape[y].length; x++) {
+                    if (shape[y][x]) {
+                        const boardY = currentY + y;
+                        const boardX = currentX + x;
+                        if (boardY >= 0 && boardY < ROWS && boardX >= 0 && boardX < COLS) {
+                            board[boardY][boardX] = color;
+                        }
+                    }
+                }
+            }
+            checkLines();
+            if (!newPiece()) {
+                gameOver();
+            }
+            renderBoard();
+        }
+
+        function checkLines() {
+            let linesCleared = 0;
+            for (let y = ROWS - 1; y >= 0; y--) {
+                if (board[y].every(cell => cell !== 0)) {
+                    linesCleared++;
+                    for (let k = y; k > 0; k--) {
+                        board[k] = [...board[k - 1]];
+                    }
+                    board[0] = Array(COLS).fill(0);
+                    y++;
+                }
+            }
+
+            if (linesCleared > 0) {
+                const points = [0, 100, 300, 500, 800];
+                score += points[linesCleared] || 0;
+            }
+        }
+
+        function gameLoop() {
+            if (isGameOver) return;
+            if (!move(0, 1)) {
+                lockPiece();
+            }
+            renderBoard();
+        }
+
+        function move(dx, dy) {
+            if (!currentPiece || isGameOver) return false;
+
+            const newX = currentX + dx;
+            const newY = currentY + dy;
+            const currentShape = currentPiece.shape[currentPiece.rotationIndex];
+
+            if (isValidMove(newX, newY, currentShape)) {
+                currentX = newX;
+                currentY = newY;
+                renderBoard();
+                return true;
+            }
+            return false;
+        }
+
+        function handleRotate() {
+            if (!currentPiece || isGameOver) return;
+            
+            const nextRotationIndex = (currentPiece.rotationIndex + 1) % currentPiece.shape.length;
+            const newShape = currentPiece.shape[nextRotationIndex];
+
+            let rotated = false;
+            let offsets = [[0, 0], [1, 0], [-1, 0], [0, -1]];
+            
+            for (const [offsetX, offsetY] of offsets) {
+                if (isValidMove(currentX + offsetX, currentY + offsetY, newShape)) {
+                    currentX += offsetX;
+                    currentY += offsetY;
+                    currentPiece.rotationIndex = nextRotationIndex;
+                    rotated = true;
+                    break;
+                }
+            }
+
+            if (rotated) {
+                renderBoard();
+            }
+        }
+
+        function startGame() {
+            if (!isGameOver) return;
+
+            isGameOver = false;
+            score = 0;
+            dropSpeed = 1000;
+            createBoard();
+            if (newPiece()) {
+                renderBoard();
+                gameLoopInterval = setInterval(gameLoop, dropSpeed);
+                messageElement.style.display = 'none';
+            }
+        }
+
+        function gameOver() {
+            isGameOver = true;
+            clearInterval(gameLoopInterval);
+            gameLoopInterval = null;
+            messageElement.textContent = `Game Over! 최종 점수: ${score}점`;
+            messageElement.style.display = 'block';
+            setTimeout(() => {
+                messageElement.textContent += "\n아무 버튼이나 눌러 다시 시작하세요!";
+            }, 1500);
+        }
+
+        function setupControls() {
+            const startGameWrapper = (fn) => (e) => { e.preventDefault(); startGame(); fn(); };
+
+            document.getElementById('left').addEventListener('click', startGameWrapper(() => move(-1, 0)));
+            document.getElementById('right').addEventListener('click', startGameWrapper(() => move(1, 0)));
+            document.getElementById('down').addEventListener('click', startGameWrapper(() => move(0, 1)));
+            document.getElementById('rotate').addEventListener('click', startGameWrapper(handleRotate));
+            
+            document.addEventListener('keydown', (e) => {
+                if (isGameOver && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === ' ')) {
+                    startGame();
+                    return;
+                }
+                if (isGameOver) return;
+
+                switch (e.key) {
+                    case 'ArrowLeft': move(-1, 0); break;
+                    case 'ArrowRight': move(1, 0); break;
+                    case 'ArrowDown': move(0, 1); break;
+                    case 'ArrowUp':
+                    case ' ': handleRotate(); break;
+                }
+            });
+
+            messageElement.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            createBoard();
+            renderBoard();
+            setupControls();
+        });
+
+        window.addEventListener('resize', renderBoard);
+    </script>
+</body>
+</html>
